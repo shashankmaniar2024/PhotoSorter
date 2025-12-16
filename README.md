@@ -1,15 +1,65 @@
 # PhotoSorter — Scan & Organize Photos/Videos
 
-This repository contains `ScanHDDnPullPhotos.py`, a small CLI tool that scans a source directory for photos and videos, computes file hashes to detect duplicates, and copies files into a destination directory organized by date (YYYY/MM/DD). Duplicates are copied into a `duplicates` subfolder and renamed to include the file hash.
+This repository contains `ScanHDDnPullPhotos.py`, a CLI tool that scans a source directory for photos and videos, classifies them into three categories by **content** (HouseExtension, WhatsappTexts, Family), computes file hashes to detect duplicates, and organizes files accordingly. Family photos are organized by date (YYYY/MM/DD); HouseExtension and WhatsappTexts are copied into category-specific folders. Duplicates are renamed with a file hash suffix.
 
 ## Features
-- Scans recursively for common photo/video extensions (jpg, png, mp4, mov, ...)
+- **Content-based classification (default enabled):**
+  - `WhatsappTexts`: images with legible text (detected via OCR with pytesseract)
+  - `HouseExtension`: construction/building-related media (detected via ImageNet label matching)
+  - `Family`: everything else
+- **Multiprocessing**: parallelizes hashing, OCR, and label detection across CPU cores for faster processing of large collections
+- Scans recursively for common photo/video extensions (jpg, png, mp4, mov, avi, mkv, ...)
 - Computes file hashes (default `sha256`) to identify duplicates
-- Uses EXIF `DateTimeOriginal` for image dates when available (requires Pillow), otherwise falls back to file modification time
-- Copies unique files to `DEST/YYYY/MM/DD/`
-- Copies duplicates to `DEST/YYYY/MM/DD/duplicates/` and renames them to `filename_hash.ext`
-- Produces a JSON index mapping hash → metadata and duplicates (default: `DEST/media_index.json`)
+- Uses EXIF `DateTimeOriginal` for image dates when available (Pillow), otherwise falls back to file modification time
+- **Organization by category:**
+  - Family photos: `DEST/YYYY/MM/DD/` and `DEST/YYYY/MM/DD/duplicates/`
+  - HouseExtension & WhatsappTexts: `DEST/CATEGORY/` (no date subfolders) and duplicates into `.../duplicates/`
+- Produces a JSON index mapping hash → metadata, category, and duplicates (default: `DEST/media_index.json`)
 - `--dry-run` and `--verbose` flags for safe testing
+- Progress bar (when tqdm installed) showing files processed in real time
+
+## Classification (HouseExtension / WhatsappTexts / Family)
+
+The script classifies media by **content only** (not filename or EXIF metadata) into three categories by default:
+
+- **`WhatsappTexts`**: images containing legible text (>20 alphanumeric characters). Detected via OCR (pytesseract + Tesseract engine). Organized into `DEST/WhatsappTexts/` (no date subfolders).
+- **`HouseExtension`**: construction/building-related media. Detected via ImageNet label matching (when `--detect-contents` is supplied). Videos are analyzed by extracting their middle frame. Organized into `DEST/HouseExtension/` (no date subfolders).
+- **`Family`**: everything else. Organized into `DEST/YYYY/MM/DD/` by photo date.
+
+Classification is **enabled by default**. The decision tree:
+1. Run OCR (if pytesseract + Tesseract are installed) → if substantial text found, category = `WhatsappTexts`
+2. Run ImageNet label detection (if `--detect-contents` is supplied and torch/torchvision are installed) → if construction-related labels match, category = `HouseExtension`
+3. Otherwise → category = `Family`
+
+Duplicates are organized in the same category folder as their original file.
+
+**Example runs:**
+
+```powershell
+# Dry-run with full classification (OCR + label detection)
+python ScanHDDnPullPhotos.py --source "E:\Test" --dest "E:\Output" --dry-run --verbose --detect-contents
+
+# Real run (classification enabled by default)
+python ScanHDDnPullPhotos.py --source "E:\SourcePhotos" --dest "E:\Organized"
+
+# Classification with OCR only (no label detection)
+python ScanHDDnPullPhotos.py --source "E:\SourcePhotos" --dest "E:\Organized"
+```
+
+**Notes on OCR and Tesseract:**
+
+- Installing the Python wrapper: `pip install pytesseract` (already included in `requirements.txt`).
+- You must also install the Tesseract engine on your system:
+  - **Windows**: install from https://github.com/tesseract-ocr/tesseract/releases and add to PATH
+  - **macOS**: `brew install tesseract`
+  - **Linux**: `sudo apt install tesseract-ocr` (or your distro's package manager)
+
+**Notes on label-based detection (ImageNet):**
+
+- Requires `--detect-contents` flag and working `torch`/`torchvision` install (see install instructions below).
+- The script uses a pretrained ResNet50 model and matches predicted labels against construction-related tokens (e.g., "brick", "construction", "scaffold").
+- **Videos**: the script extracts a representative frame (middle of the video) and analyzes that frame if OpenCV is installed; otherwise videos default to `Family` classification.
+- **Performance**: label detection can be slow on CPU for large collections. Use multiprocessing (enabled by default) to speed up batch processing.
 
 ## New / Recent Behavior
 - Progress display: when `tqdm` is installed the script shows a progress bar while scanning and copying files (install `tqdm` to enable this). This makes it easier to monitor large runs.
@@ -53,60 +103,113 @@ Notes on label-based detection:
 - Video files: the script will attempt to extract a representative frame using OpenCV (`opencv-python`) if it's installed; otherwise videos default to `Family` category.
 
 ## Prerequisites
-- Python 3.8+
-- Recommended: create and activate a virtualenv
 
-Install the optional dependencies for EXIF parsing and progress bars:
+- Python 3.8+
+- Highly recommended: create and activate a virtualenv
+
+**Core dependencies (from `requirements.txt`):**
 
 ```powershell
 python -m pip install -r requirements.txt
 ```
 
-`requirements.txt` currently lists:
+This installs:
+- `Pillow` (for EXIF date parsing)
+- `tqdm` (for progress bars)
+- `pytesseract` (Python wrapper for OCR)
 
-- `Pillow` (for EXIF DateTimeOriginal parsing; optional)
-- `tqdm` (for a progress bar during long runs; optional)
+**Optional dependencies for enhanced detection:**
 
-If you don't install `Pillow`, the script will still run but EXIF-based dates will not be used. If you don't install `tqdm`, the script falls back to logging without a progress bar.
+```powershell
+# For ImageNet-based HouseExtension label detection:
+python -m pip install torch torchvision
+
+# For video frame extraction:
+python -m pip install opencv-python
+```
+
+**Installation notes:**
+
+- `torch` and `torchvision` can be large; use the official PyTorch installer at https://pytorch.org to select CPU or GPU versions for your system.
+- If `torch` is not installed, the script skips `--detect-contents` and classifies based on OCR alone.
+- If `opencv-python` is not installed, video frame extraction is skipped and videos default to `Family` category.
+- If `pytesseract` or Tesseract engine is not installed, OCR is skipped.
+
+The script gracefully handles missing optional dependencies.
 
 ## Usage
 
-Basic dry run (safe, no files copied):
+**Basic dry-run** (safe, no files copied):
 
 ```powershell
-python ScanHDDnPullPhotos.py --source "D:\" --dest "C:\Photos" --dry-run --verbose
+python ScanHDDnPullPhotos.py --source "D:\SourcePhotos" --dest "C:\Organized" --dry-run --verbose
 ```
 
-Real run (copies files):
+**Real run** (classifies and organizes files):
 
 ```powershell
-python ScanHDDnPullPhotos.py --source "D:\CameraDump" --dest "C:\Photos"
+python ScanHDDnPullPhotos.py --source "D:\SourcePhotos" --dest "C:\Organized"
 ```
 
-If files match the HouseExtension keywords they will also be copied into `C:\Photos\HouseExtension\YYYY\MM\DD` (or the `duplicates` subfolder when applicable).
-
-Custom JSON index path:
+**With full detection** (OCR + ImageNet labels):
 
 ```powershell
-python ScanHDDnPullPhotos.py -s "D:\PhotosRaw" -d "C:\Organized" -j "C:\Organized\index.json"
+python att2.py --source "E:\Test" --dest "E:\Output" --json "E:\Output\index.json" --detect-contents --classify
 ```
 
-Change hash algorithm (must be supported by Python's `hashlib`):
+**Custom JSON index path:**
 
 ```powershell
-python ScanHDDnPullPhotos.py -s "D:\" -d "C:\Photos" --hash md5
+python ScanHDDnPullPhotos.py -s "E:\Test" -d "E:\Output" -j "E:\Output\index.json" v
+```
+
+**Available CLI options:**
+
+```
+--source PATH              Source directory to scan (required)
+--dest PATH                Destination directory (required)
+--json PATH                JSON index output path (default: <dest>/media_index.json)
+--dry-run                  Preview changes without copying files
+--verbose                  Verbose logging output
+--detect-contents          Run ImageNet label detection (requires torch/torchvision)
+--hash ALGORITHM           Hash algorithm (default: sha256)
 ```
 
 ## Output JSON structure
 
-Each entry in the JSON index is keyed by the file hash and includes:
-- `original_path`: path where the first-seen file lived
-- `date`: `YYYY/MM/DD` used for organization
+Each entry in `media_index.json` is keyed by the file hash and includes:
+- `original_path`: absolute path to the first-seen file
+- `date`: `YYYY/MM/DD` extracted from EXIF or file mtime
 - `size`: file size in bytes
-- `duplicates`: array of duplicate file paths (if any)
+- `category`: one of `Family`, `WhatsappTexts`, or `HouseExtension`
+- `labels`: array of top-5 ImageNet labels with scores (if `--detect-contents` was used)
+- `duplicates`: array of paths for duplicate files (same hash)
+- `projects`: array of category names (e.g., `["WhatsappTexts"]` or `["HouseExtension"]`)
 
-Additionally, entries may include:
-- `projects`: array of project names the file was collated into (e.g. `{"projects": ["HouseExtension"]}`)
+**Example JSON entry:**
+
+```json
+{
+  "abc123def456": {
+    "original_path": "D:\\SourcePhotos\\IMG_2024.jpg",
+    "date": "2024/01/15",
+    "size": 2048576,
+    "category": "Family",
+    "labels": null,
+    "duplicates": [],
+    "projects": []
+  },
+  "xyz789abc123": {
+    "original_path": "D:\\SourcePhotos\\screenshot.png",
+    "date": "2024/01/20",
+    "size": 512000,
+    "category": "WhatsappTexts",
+    "labels": null,
+    "duplicates": ["D:\\SourcePhotos\\Screenshot2.png"],
+    "projects": ["WhatsappTexts"]
+  }
+}
+```
 
 ## Notes & Recommendations
 - Run with `--dry-run` first to verify destination paths and behavior.

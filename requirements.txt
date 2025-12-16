@@ -1,6 +1,10 @@
+# Core dependencies (required for basic functionality)
 Pillow>=9.0.0
 tqdm>=4.0.0
 pytesseract>=0.3.10
-# Optional (not required):
-# torch & torchvision for image label detection
-# opencv-python for video frame extraction
+
+# Optional dependencies (install only if needed for enhanced features)
+# Uncomment the lines below for content detection:
+# torch>=2.0.0           # For ImageNet-based HouseExtension detection
+# torchvision>=0.15.0    # ImageNet label detection model and utilities
+# opencv-python>=4.5.0   # For video frame extraction and analysis
