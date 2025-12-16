@@ -1,0 +1,6 @@
+Pillow>=9.0.0
+tqdm>=4.0.0
+pytesseract>=0.3.10
+# Optional (not required):
+# torch & torchvision for image label detection
+# opencv-python for video frame extraction
