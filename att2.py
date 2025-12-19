@@ -128,12 +128,7 @@ def get_video_date(file_path: str) -> Optional[datetime]:
 # Classification helpers moved to `photo_categoriser.py` (imported at top)
 
 
-def load_known_faces(known_dir: str) -> Dict[str, Any]:
-    known = {}
-    if not FACE_RECOGNITION_AVAILABLE:
-        logging.warning('[FACES] face_recognition not available; skipping')
- # Face helper functions are implemented in `photo_categoriser.py` and imported above
-    if not FACE_RECOGNITION_AVAILABLE or not known_faces:
+def organize_and_move_file(file_path: str, dest_root: str, category: str,
                            hash_dict: dict, dry_run: bool = False,
                            known_faces: Optional[Dict[str, Any]] = None) -> Tuple[bool, str, Dict[str, Any]]:
     logging.debug(f"[FILE] Processing {file_path}")
