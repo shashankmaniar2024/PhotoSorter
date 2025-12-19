@@ -1,0 +1,97 @@
+import struct
+import urllib
+from typing import Union, Optional
+#from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel
+import sqlalchemy as db
+from sqlalchemy import String, select, event
+from sqlalchemy.orm import Session, Mapped, mapped_column
+from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.exc import SQLAlchemyError
+import configparser
+
+Base = declarative_base()
+#credential = DefaultAzureCredential()
+
+class PersonSchema(BaseModel):
+    first_name: str
+    last_name: Union[str, None] = None
+
+
+class Person(Base):
+    __tablename__ = "Persons"
+
+    id: Mapped[int] = mapped_column(primary_key=True, name="ID")
+    first_name: Mapped[str] = mapped_column(String(30), name="FirstName")
+    last_name: Mapped[Optional[str]] = mapped_column(name="LastName")
+
+    def __repr__(self) -> str:
+        return f"Person(ID={self.id!r}, FirstName={self.first_name!r}, LastName={self.last_name!r})"
+
+
+    def get_persons():
+        with Session(engine) as session:
+            stmt = select(Person)
+
+            rows = []
+            for person in session.scalars(stmt):
+                print(person.id, person.first_name, person.last_name)
+                rows.append(f"{person.id}, {person.first_name}, {person.last_name}")
+
+            return rows
+
+def get_person(person_id: int):
+    with Session(engine) as session:
+        stmt = select(Person).where(Person.id == person_id)
+        person = session.execute(stmt).scalar()
+
+        if not person:
+            raise HTTPException(status_code=404, detail="Person not found")
+
+    return f"{person.id}, {person.first_name}, {person.last_name}"
+
+def create_person(item: PersonSchema):
+    with Session(engine) as session:
+        person = Person(first_name=item.first_name, last_name=item.last_name)
+        session.add(person)
+        session.commit()
+
+    return item
+
+def get_connection_string():
+    config = configparser.ConfigParser()
+    config.read('config.ini')
+    driver_name = '{ODBC Driver 18 for SQL Server}'
+    server_name = config['DATABASE']['server']
+    database_name =  config['DATABASE']['database']
+    connection_string = f'Driver={driver_name};Server={server_name};Database={database_name};UID={config["DATABASE"]["username"]};PWD={config["DATABASE"]["password"]};' \
+        'Encrypt=yes;TrustServerCertificate=no;Connection Timeout=30'
+    return connection_string
+
+
+
+if __name__ == "__main__":
+
+    params = get_connection_string()
+    engine = db.create_engine(f"mssql+pyodbc:///?odbc_connect={params}")
+    Base.metadata.create_all(engine)
+    p = create_person(PersonSchema(first_name="John", last_name="Doe"))
+    print(p)
+
+
+#Example of FK relationship
+
+# class Person(Base):
+#     __tablename__ = 'person'
+
+#     id = Column(Integer, autoincrement=True, primary_key=True)
+#     name = Column(String(50))
+#     _parent_id = Column(Integer, ForeignKey('person.id'))
+#     parent = relation('Person', remote_side=[id])
+#     children = relation('Person', remote_side=[_parent_id], uselist=True)
+
+#     def __repr__(self):
+#         return f"<Person(id={self.id}, name='{self.name}'>)"
+
+
+

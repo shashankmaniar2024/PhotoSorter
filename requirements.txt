@@ -2,7 +2,12 @@
 Pillow>=9.0.0
 tqdm>=4.0.0
 pytesseract>=0.3.10
-
+pyodbc
+fastapi
+uvicorn[standard]
+pydantic
+azure-identity
+SQLAlchemy
 # Optional dependencies (install only if needed for enhanced features)
 # Uncomment the lines below for content detection:
 # torch>=2.0.0           # For ImageNet-based HouseExtension detection
